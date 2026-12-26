@@ -65,7 +65,7 @@ sitemap 6.x 會經由 `spatie/image` 要求 `ext-exif`，而 `laradock-php-fpm` 
 
 這一步對使用者沒有可見變化，可以先合併。
 
-**進度：已由 #118 合併（2026-12-25），尚未部署**，等 Laravel 9 一起上線。
+**進度：#118 已合併，並隨第 1 次部署上線（2026-12-25）。**
 
 ### 0.1 先處理 Composer 會裝到開發版的陷阱【實測】
 
@@ -128,7 +128,7 @@ Laravel 11 起，`->change()` 沒寫到的屬性會被拿掉。比對 8 與 11 �
 
 ## 步驟 1：Laravel 9
 
-**進度：已由 #119 合併（2026-12-25），尚未部署**，216 個測試通過，資料表結構不變。
+**進度：#119 已合併，並由第 1 次部署上線（2026-12-25）**，216 個測試通過，資料表結構不變。
 
 ### composer
 
@@ -156,7 +156,7 @@ Laravel 11 起，`->change()` 沒寫到的屬性會被拿掉。比對 8 與 11 �
 
 正式站的設定已確認屬於可沿用的組合（587 + `tls` 或 465 + `ssl`），但仍要實寄確認。
 
-Laravel 9 已用本機 SMTP 伺服器實測這兩種組合（含 TLS 憑證驗證與帳號登入）：報名信經資料庫佇列與 worker 寄出，提醒信直接寄出，寄件人、中文主旨與內文都正確。Laravel 10（含 Livewire 3）、11、12 也以相同方式測過。
+Laravel 9 已用本機 SMTP 伺服器實測這兩種組合（含 TLS 憑證驗證與帳號登入）：報名信經資料庫佇列與 worker 寄出，提醒信直接寄出，寄件人、中文主旨與內文都正確。Laravel 10（含 Livewire 3）、11、12、13 也以相同方式測過。
 
 **驗證**：全部測試；部署後用測試帳號報名社課，確認收到信，且寄件人、中文主旨、內文正常。
 **回復**：見文末「回復方式」。佇列裡的信要先處理完。
@@ -165,7 +165,7 @@ Laravel 9 已用本機 SMTP 伺服器實測這兩種組合（含 TLS 憑證驗�
 
 ## 步驟 2：Laravel 10（Livewire 仍是 2）
 
-**進度：已在本機分支 `chore/laravel-10` 完成（2026-12-25）**，217 個測試通過，資料表結構不變。本機 SMTP 寄信與假 webhook 的 Discord 通知都實際送達。
+**進度：#120 已合併，並由第 2 次部署上線（2026-12-25）**，217 個測試通過，資料表結構不變。本機 SMTP 寄信與假 webhook 的 Discord 通知都實際送達。
 
 ### composer
 
@@ -223,7 +223,7 @@ protected $casts = [
 
 ## 步驟 3：Livewire 3（仍在 Laravel 10）
 
-**進度：已在本機分支 `chore/livewire-3` 完成（2026-12-25）**，219 個測試通過，資料表結構不變，並用 nginx + php-fpm 在瀏覽器操作過評分、評論、紀錄換頁與租借。
+**進度：#121 已合併，並由第 2 次部署上線（2026-12-25）**，219 個測試通過，資料表結構不變，並用 nginx + php-fpm 在瀏覽器操作過評分、評論、紀錄換頁與租借。
 
 Livewire 2 最高支援 Laravel 10，Livewire 3 最低要求 10，因此只能在這裡切換。建議獨立成一個 PR，但與步驟 2 一起部署。
 
@@ -333,6 +333,8 @@ return [
 
 ## 步驟 6：Laravel 13
 
+**進度：已在本機分支 `chore/laravel-13` 完成（2026-12-25）**，資料表結構不變，`composer audit` 為 0。226 個測試通過。程式只改了 CSRF 的父類別，session 格式另成一個 commit。
+
 ### composer
 
 - `laravel/framework: ^13.0`、`laravel/tinker: ^3.0`
@@ -342,11 +344,11 @@ return [
 
 | 項目 | 檔案 | 改法 |
 |---|---|---|
-| CSRF | `app/Http/Middleware/VerifyCsrfToken.php` | 父類別改為 `Illuminate\Foundation\Http\Middleware\PreventRequestForgery`；舊名仍可用但已棄用 |
+| CSRF | `app/Http/Middleware/VerifyCsrfToken.php` | 父類別已改為 `Illuminate\Foundation\Http\Middleware\PreventRequestForgery`。新行為：瀏覽器標示為同源（`Sec-Fetch-Site: same-origin`）的請求可以不帶 token，其他一律照舊檢查。跨站、同站不同子網域、沒有標頭的請求，沒有 token 都回 419【實測】 |
 | 測試資料來源 | 所有使用 `@dataProvider` 的測試檔 | `/** @dataProvider x */` 若步驟 2 還沒改，這裡必須改為 `#[DataProvider('x')]`；PHPUnit 12 不再讀註解，不改會失敗【實測】 |
-| Session 序列化 | `config/session.php` | 沒設定就維持 `php`，不會登出使用者。改成 `json` 較安全，216 個測試也全過【實測】，但會讓所有人重新登入 |
-| 快取 | `config/cache.php` | 專案沒有自行使用 `Cache`，不受 `serializable_classes` 影響 |
-| Cookie 與快取前綴 | `config/session.php`、`config/cache.php` | 已明確設定，名稱不變 |
+| Session 序列化 | `config/session.php` | 已改為 `json`，**所有人要重新登入一次**。Laravel 12 留下的 session 只會變成未登入，不會 500；登入、CSRF、提示訊息、表單錯誤與原輸入值都正常【實測】。不想讓大家重新登入時，還原這個 commit 即可，舊 session 會繼續有效【實測】 |
+| 快取 | `config/cache.php` | 沒有設定 `serializable_classes`，維持原本行為；專案也沒有自行使用 `Cache` |
+| Cookie 與快取前綴 | `config/session.php`、`config/cache.php` | 專案的設定檔已明確設定，不會套用 13 的新預設值。在 12 與 13 印出的名稱相同【實測】 |
 
 **驗證**：全部測試、步驟 3 的瀏覽器清單、Portal 登入登出、報名收信、Discord 告警、`composer audit`。
 
@@ -358,7 +360,7 @@ return [
 
 | PR | 內容 | 可單獨合併 | 正式站部署 |
 |---|---|---|---|
-| 前置 | #117（已合併） | – | **已單獨部署（2026-12-25）**，待確認項目見下方 |
+| 前置 | #117（已合併） | – | **已單獨部署（2026-12-25）** |
 | 1 | 步驟 0（#118，已合併） | 是 | 等 PR 2 |
 | 2 | Laravel 9 | 是 | **第 1 次**，觀察寄信幾天 |
 | 3 | Laravel 10 | 是 | 等 PR 4 |
@@ -370,8 +372,31 @@ return [
 - 這樣切是把三種風險分開：寄信、前端互動、框架版本。出問題時容易判斷原因。
 - 步驟 0 對使用者沒有可見變化，#117 又已先移除 sitemap 並更新套件，不值得單獨部署一次，所以併入第 1 次。
 - 不建議再合併成更少次，出錯時會較難定位。
-- **#117 要先部署**：它會加密既有的身分證字號、改變登入比對方式。已於 2026-12-25 部署，公開頁面正常。**真實帳號的 Portal 登入、租借歸還、個人資料頁還沒有人確認**，確認前不要進行第 1 次升級部署，才分得出問題來自哪一邊。
+- **#117 要先部署**：它會加密既有的身分證字號、改變登入比對方式。已於 2026-12-25 部署，公開頁面正常。真實帳號的 Portal 登入、租借歸還、個人資料頁也已確認正常。
 - 若時程只夠到 12，2027-02-24 前仍要再升 13。
+
+## 三次部署的前提與步驟
+
+共同步驟見下一節，這裡只列每次不同的地方。**main 上只合併到該次要部署的 PR**，下一批等這次部署穩定後再合併，正式站才不會拉到還不該上線的版本。
+
+### 第 1 次：步驟 0 + Laravel 9（2026-12-25 完成）
+
+- **前提**：#118、#119 已合併（完成）；真實帳號已在正式站確認 Portal 登入、租借歸還、個人資料頁（完成）。
+- **部署前**：依步驟 1 的「SMTP 加密設定」核對 `.env`。
+- **部署後**：立刻報名一次社課，確認收到信；再登入一次。觀察寄信幾天。
+
+### 第 2 次：Laravel 10 + Livewire 3（2026-12-25 完成）
+
+- **前提**：第 1 次部署後寄信正常；PR 3、PR 4 都已合併，不要只上 PR 3。
+- **部署時**：選離峰時間。view 快取一定要清，否則幾乎所有頁面都是 500。
+- **部署後**：確認 `/livewire/livewire.min.js` 的內容是 JavaScript 而不是網頁；依步驟 3 的清單操作評分、評論、換頁、租借；確認 Discord 告警收得到。已開著的舊頁面要重新整理。
+
+### 第 3 次：Laravel 11–13
+
+- **前提**：第 2 次部署後互動功能正常；PR 5、6、7 都已合併；PHP 在 8.4.1 以上（見下方 laradock）。
+- **部署前**：依步驟 1 的「SMTP 加密設定」再核對一次，11 以後會依連接埠判斷加密方式。
+- **部署時**：所有人會被登出一次，建議先公告。
+- **部署後**：執行步驟 6 的驗證清單，並再寄一次報名信。
 
 ## 部署注意事項
 
@@ -381,13 +406,15 @@ return [
 2. 開啟維護模式：`php artisan down`。
 3. **清空佇列**。報名信以序列化物件存在 `jobs` 資料表，跨大版本不保證能還原：
    `php artisan queue:work --stop-when-empty --force`（維護模式下要加 `--force` 才會處理），再確認 `jobs` 是空的。暫停 cron，避免新的 worker 啟動。
+   **要用執行排程的帳號執行，不要用 root**：root 會在 `storage/framework/cache/data` 留下排程無法寫入的資料夾，之後排程每分鐘都失敗，信也寄不出去【第 1 次部署時發生過】。
 4. **更新程式碼之前，先清除舊快取**：`php artisan optimize:clear`，再刪除 `bootstrap/cache/*.php`。舊快取記著已移除的套件，更新後網站與 artisan 都無法啟動，連 `optimize:clear` 也不能執行【實測】。
 5. 更新程式碼，執行 `composer install --no-dev --optimize-autoloader`。**只用 `install`**，不要在正式站執行 `update`。
 6. 再執行一次 `php artisan optimize:clear`。實測升 Livewire 3 後沒清 view 快取，幾乎所有頁面都是 500。
 7. `php artisan migrate --force`。這次升級本身沒有新的 migration；#117 的 2 個已在前置部署時執行。
-8. `php artisan config:cache`、`route:cache`、`view:cache`。
+8. `php artisan config:cache`、`route:cache`、`view:cache`。若退回 Livewire 2 的版本，還要執行 `php artisan livewire:discover`，否則用到 Livewire 的頁面都是 500【第 1 次部署時發生過】。
+   開放網站前，用 `php artisan down --secret=<隨機字串>` 的網址在維護模式中先看過主要頁面。
 9. 重新啟動 PHP-FPM 讓 OPcache 失效，恢復 cron，`php artisan up`。
-10. 執行該步驟的驗證清單，觀察 `storage/logs`。
+10. 執行該步驟的驗證清單，觀察 `storage/logs`，並確認排程在開放後一兩分鐘內沒有錯誤。
 
 若更新後才發現無法啟動，刪除 `bootstrap/cache/*.php` 再重跑 `composer install`。只跑 `composer install`（不加 `--no-scripts`）也會恢復，但它不清路由快取，舊路由會留著【實測】。
 
@@ -397,8 +424,9 @@ return [
 
 ### laradock
 
-- 本機的 `php-fpm` 與 `workspace` 都已是 PHP 8.4（`PHP_VERSION=8.4`），符合 13 要求的 8.3 以上，**本機不用再改 PHP**。
-- 正式站的 PHP 版本已確認符合需求（2026-12-25）。13 需要 8.3 以上；測試用的組合是 8.4，也建議維持 8.4，因為目前的 `composer.lock` 與 13 的部分開發相依（`spatie/laravel-ignition` 2.13）要求 8.4。
+- **PHP 需要 8.4.1 以上。** Laravel 13 本身只要求 8.3，但每一版 `composer.lock` 的正式套件都要求 8.4.1（13 有 16 個 Symfony 8 套件）。版本不足時 `composer install` 會拒絕安裝。
+- 本機的 `php-fpm` 與 `workspace` 映像是 PHP 8.4，測試用 8.4.26，不用再改。
+- 正式站的 PHP 版本已確認符合需求（2026-12-25）。第 3 次部署前仍要用 `php -v` 核對 `php-fpm`、執行 Composer 與 cron 的容器都在 8.4.1 以上；不足時先把 laradock 的 `PHP_VERSION` 設為 `8.4`、重建映像，確認目前版本正常後再部署。
 - 9 與 10 官方沒有宣告支援 PHP 8.4，會出現棄用訊息但測試全過【實測】。這是不在這兩版久留的另一個理由。
 - 若啟用 `php-worker` 容器，PHP 版本要與 `php-fpm` 一致，並安裝相同擴充。
 - 現有 nginx 設定會把 `/livewire/livewire.min.js` 轉給 `index.php`，不用改【實測】。`APP_DEBUG=false` 時只有 min 版，`livewire.js` 不存在。正式站若有靜態 `.js` 的規則要另外確認。
@@ -414,11 +442,12 @@ return [
 
 - **最多退回含 #117 的版本。** 更早的程式不會解密，會把身分證字號的密文當成原值。
 - **不要用 `migrate:rollback` 回復。** 既有 migration 本來就無法完整 rollback（見下方第 6 項）。
+- 從第 3 次部署退回時，所有人會再登出一次，不會出錯【實測】。
 - 除非資料損毀，不需要還原資料庫備份；還原會遺失部署後的報名與租借。
 
 ## 測試安全網
 
-共 216 個測試，在 Laravel 8 與試跑的每一版都通過。為升級新增的是這 4 個檔案、50 個測試：
+Laravel 8 時共 216 個測試，試跑的每一版都通過；之後各步驟又補了一些，數量見各步驟的進度。為升級新增的是這 4 個檔案、50 個測試：
 
 | 檔案 | 涵蓋 |
 |---|---|
@@ -446,10 +475,7 @@ return [
 
 - 2026-12-25：移除 Sanctum、PWA 套件、Sail（sitemap 已移除）。已確認沒有外部程式使用 `/api/user`。
 - 2026-12-25：正式站分 3 次部署（步驟 0 + Laravel 9、Laravel 10 + Livewire 3、Laravel 11–13），#117 先單獨部署。
-
-## 需要決定的事項
-
-1. 升 13 時 session 是否改用 `json`？**建議改**，代價是所有人重新登入一次。
+- 2026-12-25：升 13 時 session 改用 `json`，獨立成一個 commit，方便拿掉。
 
 ## 參考資料
 
