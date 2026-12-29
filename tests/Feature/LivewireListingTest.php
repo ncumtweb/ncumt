@@ -143,6 +143,72 @@ class LivewireListingTest extends TestCase
             ->assertSee('丙路線');
     }
 
+    /** 符合條件的結果超過一頁時，也要能翻到下一頁 */
+    public function test_filtered_judgements_can_be_paginated(): void
+    {
+        foreach (range(10, 20) as $day) {
+            $this->createJudgement("路線{$day}號", 'A', "2026-01-{$day}");
+        }
+
+        Livewire::test(JudgementPage::class)
+            ->set('selectedLevel', 'A')
+            ->call('nextPage')
+            ->assertSee('路線10號')
+            ->assertDontSee('路線11號');
+    }
+
+    public function test_changing_the_filter_returns_to_the_first_page(): void
+    {
+        foreach (range(10, 20) as $day) {
+            $this->createJudgement("路線{$day}號", 'A', "2026-01-{$day}");
+        }
+
+        Livewire::test(JudgementPage::class)
+            ->call('gotoPage', 2)
+            ->set('selectedLevel', 'A')
+            ->assertSee('路線20號')
+            ->call('gotoPage', 2)
+            ->set('searchTerm', '路線')
+            ->assertSee('路線20號');
+    }
+
+    /** 刪掉最後一頁僅剩的一筆時，要退回仍有資料的頁數 */
+    public function test_deleting_the_only_item_on_a_filtered_page_shows_the_previous_page(): void
+    {
+        $this->actingAs($this->createUser(Role::GUIDE_MEMBER));
+        foreach (range(10, 20) as $day) {
+            $this->createJudgement("路線{$day}號", 'A', "2026-01-{$day}");
+            $this->createJudgement("其他{$day}號", 'D', "2026-01-{$day}");
+        }
+
+        Livewire::test(JudgementPage::class)
+            ->set('selectedLevel', 'A')
+            ->call('gotoPage', 2)
+            ->call('deleteJudgement', Judgement::where('name', '路線10號')->value('id'))
+            ->assertSee('路線20號');
+    }
+
+    public function test_deleting_a_judgement_shows_a_message(): void
+    {
+        $this->actingAs($this->createUser(Role::GUIDE_MEMBER));
+        $judgement = $this->createJudgement('玉山主峰');
+
+        Livewire::test(JudgementPage::class)
+            ->call('deleteJudgement', $judgement->id)
+            ->assertSee('評分紀錄刪除成功！')
+            ->assertSee('目前沒有隊伍難度評分紀錄');
+    }
+
+    public function test_course_video_shows_the_course_date(): void
+    {
+        $course = ['description' => '簡介', 'image' => 'x.png', 'speaker' => '講師', 'location' => '教室', 'videoURL' => 'https://example.com/v'];
+        (new Course())->forceFill($course + ['title' => '新社課', 'start_date' => '2025-03-04 19:00', 'end_date' => '2025-03-04 21:00'])->save();
+        // 早期的社課只有舊欄位 date
+        (new Course())->forceFill($course + ['title' => '舊社課', 'date' => '2023-06-07'])->save();
+
+        Livewire::test(CourseVideoPage::class)->assertSee('2025.03.04')->assertSee('2023.06.07');
+    }
+
     /** 在後面的頁數搜尋時要回到第一頁，否則會看到空白結果 */
     public function test_searching_from_a_later_page_shows_results(): void
     {
@@ -178,6 +244,58 @@ class LivewireListingTest extends TestCase
 
         $judgement = Judgement::sole();
         $this->assertEquals(['奇萊南華', 91, 'A'], [$judgement->name, $judgement->score, $judgement->result_level]);
+    }
+
+    /** 計算後再改欄位直接儲存，要存新的分數，不是畫面上那次計算的 */
+    public function test_saving_after_changing_a_field_stores_the_new_score(): void
+    {
+        $this->actingAs($this->createUser(Role::GUIDE_MEMBER));
+
+        Livewire::test(JudgementForm::class, ['mode' => Mode::CREATE->value])
+            ->set([
+                'name' => '奇萊南華', 'normal_day' => 2, 'abnormal_day' => 1, 'trip_tag' => 1, 'level' => 2,
+                'road' => 5, 'terrain' => 5, 'plant' => 5, 'energy' => 2, 'water' => 1,
+            ])
+            ->call('calculate')
+            ->set('level', 5)
+            ->call('submit')
+            ->assertHasNoErrors();
+
+        $judgement = Judgement::sole();
+        $this->assertEquals([5, 116, 'S+'], [$judgement->level, $judgement->score, $judgement->result_level]);
+    }
+
+    public function test_editing_without_calculating_stores_the_new_score(): void
+    {
+        $judgement = $this->createJudgement('玉山主峰');
+        $this->actingAs($this->createUser(Role::GUIDE_MEMBER));
+
+        Livewire::test(JudgementForm::class, ['mode' => Mode::EDIT->value, 'judgementId' => $judgement->id])
+            ->set('level', 5)
+            ->call('submit')
+            ->assertRedirect(route('judgement.index'));
+
+        $judgement->refresh();
+        $this->assertEquals([5, 69, 'B'], [$judgement->level, $judgement->score, $judgement->result_level]);
+    }
+
+    /** 資料庫存不下的值要提示，不能出現 500 */
+    public function test_judgement_form_rejects_values_too_large_to_store(): void
+    {
+        $this->actingAs($this->createUser(Role::GUIDE_MEMBER));
+
+        Livewire::test(JudgementForm::class, ['mode' => Mode::CREATE->value])
+            ->set([
+                'name' => str_repeat('山', 256), 'normal_day' => 99999999999, 'abnormal_day' => 99999999999, 'level' => 0,
+                'road' => 0, 'terrain' => 0, 'plant' => 0, 'energy' => 0, 'water' => 99999999999,
+            ])
+            ->call('submit')
+            ->assertHasErrors(['name' => 'max', 'normal_day' => 'max', 'abnormal_day' => 'max', 'water' => 'max'])
+            ->assertSee('路線名稱不能超過 255 個字')
+            ->assertSee('傳統路天數不得大於 999')
+            ->assertSee('多背水天數不得大於 999');
+
+        $this->assertSame(0, Judgement::count());
     }
 
     public function test_judgement_form_validates_input(): void

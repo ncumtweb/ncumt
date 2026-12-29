@@ -3,11 +3,13 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use GuzzleHttp\Exception\ServerException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use Laravel\Socialite\Facades\Socialite;
@@ -24,6 +26,14 @@ class PortalLoginTest extends TestCase
      */
     private function fakePortal(array $profile): void
     {
+        $this->fakePortalResponses(
+            new Response(200, [], json_encode(['access_token' => 'token'])),
+            new Response(200, [], json_encode($profile)),
+        );
+    }
+
+    private function fakePortalResponses(Response ...$responses): void
+    {
         // 正式環境每次請求都會重建 driver，測試中要手動清掉前一次請求留下的
         Socialite::forgetDrivers();
 
@@ -31,10 +41,7 @@ class PortalLoginTest extends TestCase
             'client_id'     => 'id',
             'client_secret' => 'secret',
             'redirect'      => 'http://localhost/portal/callback',
-            'guzzle'        => ['handler' => HandlerStack::create(new MockHandler([
-                new Response(200, [], json_encode(['access_token' => 'token'])),
-                new Response(200, [], json_encode($profile)),
-            ]))],
+            'guzzle'        => ['handler' => HandlerStack::create(new MockHandler($responses))],
         ]]);
     }
 
@@ -244,6 +251,64 @@ class PortalLoginTest extends TestCase
         $this->get(route('portal.index'), ['Referer' => $previous])->assertOk();
 
         $this->loginAs($this->profile())->assertRedirect(route('index'));
+    }
+
+    /** 在 Portal 按拒絕時，網址帶 error 而沒有 code */
+    public function test_denied_authorization_returns_to_login_page(): void
+    {
+        $this->fakePortalResponses(new Response(400, [], '{"error":"invalid_request"}'));
+
+        $this->withSession(['state' => 'valid-state'])
+            ->get('/portal/callback?error=access_denied&state=valid-state')
+            ->assertRedirect(route('portal.index'))
+            ->assertSessionHas('status', '尚未完成 Portal 授權，請重新登入。');
+
+        $this->assertGuest();
+    }
+
+    public function test_portal_failure_returns_to_login_page_and_is_reported(): void
+    {
+        Exceptions::fake();
+        $this->fakePortalResponses(new Response(503, [], 'maintenance'));
+
+        $this->withSession(['state' => 'valid-state'])
+            ->get('/portal/callback?code=code&state=valid-state')
+            ->assertRedirect(route('portal.index'))
+            ->assertSessionHas('status', 'Portal 暫時無法使用，請稍後再試。');
+
+        $this->assertGuest();
+        Exceptions::assertReported(ServerException::class);
+    }
+
+    /** @return array<string, array{string, string}> token 端點與使用者資料端點的回應內容 */
+    public static function malformedPortalResponses(): array
+    {
+        $token = '{"access_token":"token"}';
+
+        return [
+            'token is a web page'       => ['<html>maintenance</html>', '{}'],
+            'token is missing'          => ['{"error":"server_error"}', '{}'],
+            'profile is a web page'     => [$token, '<html>maintenance</html>'],
+            'profile without identifier' => [$token, '{"chineseName":"王小明","email":"guest@example.com"}'],
+            'profile with empty identifier' => [$token, '{"identifier":"","email":"guest@example.com"}'],
+        ];
+    }
+
+    /** Portal 回 200 但內容不對時，不能出現 500，也不能登入或建立帳號 */
+    #[DataProvider('malformedPortalResponses')]
+    public function test_malformed_portal_response_returns_to_login_page_and_is_reported(string $token, string $profile): void
+    {
+        Exceptions::fake();
+        $this->fakePortalResponses(new Response(200, [], $token), new Response(200, [], $profile));
+
+        $this->withSession(['state' => 'valid-state'])
+            ->get('/portal/callback?code=code&state=valid-state')
+            ->assertRedirect(route('portal.index'))
+            ->assertSessionHas('status', 'Portal 暫時無法使用，請稍後再試。');
+
+        $this->assertGuest();
+        $this->assertSame(0, User::count());
+        Exceptions::assertReported(\UnexpectedValueException::class);
     }
 
     public function test_login_log_only_contains_user_id(): void
